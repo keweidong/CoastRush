@@ -1,6 +1,7 @@
-import { Camera, Node, Vec3 } from 'cc';
-import { Race, colors } from './Race';
-import { Geo, Painter, P, car, mix, shade, sin, cos, pi } from './Geometry';
+import { Camera, Node, Vec3, Mesh, MeshRenderer } from 'cc';
+import { Race } from './Race';
+import { colors, fleet } from './Season';
+import { Geo, Painter, P, car, wheel, mix, shade, sin, cos, pi } from './Geometry';
 const rad=180/pi;
 const white=0xfff5dd,night=0x20253f,orange=0xff592a,gold=0xffcd37;
 
@@ -8,6 +9,9 @@ export class Coast {
     root=new Node('Coast');
     paint=new Painter();
     cars:Node[]=[];
+    tyres:Node[][]=[];
+    bodies=new Map<number,Mesh>();
+    bodyKey=-1;
     drops:Node[]=[];
     tiles:Node[]=[];
     sky:Node;
@@ -19,7 +23,22 @@ export class Coast {
         for(let i=-1;i<=Math.ceil((r.route.length+384)/96);i++){
             this.tiles.push(this.paint.spawn(this.root,'Coast '+i,this.road(i*96)));
         }
-        this.cars=[colors[r.paint],0x2fc3ff,0xfb3566,0x7fe548,0x7848e7,0xffbb00].map((color,i)=>this.paint.spawn(this.root,i?'Rival '+i:'Comet',car(color)));
+        const tireMesh=this.paint.bake(wheel()),shadow=new Geo();
+        shadow.quad([-1.24,.04,-2.32],[1.24,.04,-2.32],[1.3,.04,2.36],[-1.16,.04,2.36],0x20243d);
+        const under=this.paint.bake(shadow);
+        this.cars=[colors[r.paint],0x2fc3ff,0xfb3566,0x7fe548,0x7848e7,0xffbb00].map((color,i)=>{
+            const body=this.paint.spawn(this.root,'Driver '+i,car(color,i?i%fleet.length:r.model));
+            this.paint.spawn(body,'Contact shadow',under);
+            this.tyres.push([-1,1,-1,1].map((side,j)=>{
+                const hub=this.paint.spawn(body,'Wheel '+j,tireMesh);
+                hub.setPosition(side*(i%fleet.length===3?1.092:1.01),.394,j<2?-1.48:1.42);
+                return hub;
+            }));
+            return body;
+        });
+        this.tyres[0].forEach((hub,j)=>hub.setPosition((j%2===0?-1:1)*(r.model===3?1.092:1.01),.394,j<2?-1.48:1.42));
+        this.bodyKey=r.model*colors.length+r.paint;
+        this.bodies.set(this.bodyKey,this.cars[0].getComponent(MeshRenderer)!.mesh!);
         const jets=new Geo();
         for(const s of [-1,1]){
             for(let j=0;j<8;j++){
@@ -43,7 +62,20 @@ export class Coast {
         }
         boost.box(0,.06,0,3.5,.08,5,0x017c92);
         for(const s of [-1,1])for(let i=-1;i<=1;i++)boost.quad([0,.107,i*1.45-.9],[1.55*s,.107,i*1.45],[1.55*s,.107,i*1.45+.77],[0,.107,i*1.45-.13],0x68ffdf);
-        const meshes={cell:this.paint.bake(cell),barrier:this.paint.bake(barrier),boost:this.paint.bake(boost)};
+        const slider=new Geo();
+        slider.box(0,.64,0,2.38,1.22,.76,0x432556);
+        slider.box(0,1.31,0,2.52,.16,.8,0xff4386);
+        for(const side of [-1,1]){
+            slider.box(side*1.15,.6,0,.17,1.28,.84,0xff5858);
+            for(const y of [-1,1])slider.quad([side*.21,.64+y*.47,.4],[side*.6,.64+y*.47,.4],[side*1.02,.64,.4],[side*.66,.64,.4],0xffe139);
+        }
+        const shield=new Geo();
+        for(const side of [-1,1]){
+            shield.quad([0,-.86,0],[side*.64,-.23,0],[side*.7,.49,0],[0,.79,0],0x8d48ff,0xffcbff);
+            shield.quad([0,-.56,.01],[side*.42,-.12,.01],[side*.46,.36,.01],[0,.55,.01],0x441eb9,0xb357fd);
+        }
+        shield.box(0,0,.05,.12,.55,.04,white);shield.box(0,0,.05,.52,.12,.04,white);
+        const meshes={shield:this.paint.bake(shield),slider:this.paint.bake(slider),cell:this.paint.bake(cell),barrier:this.paint.bake(barrier),boost:this.paint.bake(boost)};
         this.drops=r.items.map(a=>this.paint.spawn(this.root,a.kind,meshes[a.kind]));
         this.draw(0);
     }
@@ -108,6 +140,29 @@ export class Coast {
                 if(i%3===0)strip(s,t,side*2.31,side*2.41,.015,.015,0xcbd3e3);
             }
         }
+        const arch=r.route.arch;
+        if(arch&&start>0&&start+96<r.route.length&&start/96%arch===1){
+            const light=[0,0xffc162,0x49ffff,0xffb02e,0x39ecff,0x42ed97,0xff5777,0xb2ff44][r.track];
+            for(let j=0;j<32;j++){
+                const s=start+3*j;
+                for(const side of [-1,1]){
+                    if(r.track===4||r.track===7){
+                        strip(s,s+3,7.94*side,7.94*side,.38,5,0x1d2344);
+                        strip(s,s+3,7.94*side,5.8*side,5,7.2,0x2a365b);
+                        strip(s,s+3,5.8*side,0,7.2,7.2,0x131b3b);
+                        strip(s,s+3,7.89*side,7.89*side,.93,1.11,light);
+                    }
+                    if(j%4===0){
+                        g.move(...this.at(s),-r.tangent(s));
+                        g.box(side*7.65,3.49,0,.46,7.1,.48,night);
+                        g.box(side*7.36,3.45,0,.15,6.9,.18,light);
+                        g.box(side*3.85,6.95,0,7.92,.55,.67,night);
+                        g.box(side*3.65,6.62,0,7.4,.14,.45,light);
+                        g.move();
+                    }
+                }
+            }
+        }
         const water=r.route.sea;
         g.quad([-410,-6,-start],[410,-6,-start],[410,-6,-start-96],[-410,-6,-start-96],water);
         let seed=(start+3571)*193;
@@ -132,7 +187,12 @@ export class Coast {
             if(Math.abs(s)<10)continue;g.move(u,v,w,-r.tangent(s));
             if(j%4<2){
                 g.box(0,-3.6,0,1.55,7.24,1.55,0x426481);
-                this.palm(g,.82+rand()*.48);
+                if(r.track===4||r.track===7){
+                    const height=6+rand()*19;
+                    g.box(side*9,height/2-5,0,8,height,8,0x202b52);
+                    for(let row=0;row<height-5;row+=1.7)
+                        g.box(side*9,row,4.03,6.3,.33,.16,row%2<1?0x4bd6ee:0xff8e66);
+                }else this.palm(g,.82+rand()*.48);
             }else{
                 g.box(0,1.33,0,.12,3.9,.14,night);
                 g.box(0,2.05,0,1.98,1.3,.17,0x1d304d);
@@ -160,36 +220,56 @@ export class Coast {
         }
         return g;
     }
-    draw(dt:number){
+    draw(dt:number,preview=this.r.model){
         const r=this.r,home=r.phase==='home'||r.phase==='garage'||r.phase==='finish';
         if(r.phase!=='pause')this.clock+=dt;
         const t=this.clock,shake=r.hit*.075*sin(t*110),s=r.s;
         this.tiles.forEach((n,i)=>n.active=(i-1)*96<s+384&&i*96>s-50);
+        const model=r.phase==='garage'?preview:r.model;
+        const color=r.garage[model].paint;
+        const key=model*colors.length+color;
+        if(key!==this.bodyKey){
+            if(!this.bodies.has(key))this.bodies.set(key,this.paint.bake(car(colors[color],model)));
+            this.cars[0].getComponent(MeshRenderer)!.mesh=this.bodies.get(key)!;
+            this.tyres[0].forEach((hub,j)=>{
+                hub.setPosition((j%2===0?-1:1)*(model===3?1.092:1.01),.394,j<2?-1.48:1.42);
+            });
+            this.bodyKey=key;
+        }
         this.cars.forEach((n,i)=>{
             const d=i?r.rivals[i-1]:r;
             n.active=i===0||(!home&&d.s-s>-13&&d.s-s<238);
             if(!n.active)return;
             n.setPosition(...this.at(d.s,d.lane,.035));
+            const roll=-(d.s/.39*rad)%360;
+            this.tyres[i].forEach((hub,j)=>{
+                const left=j%2===0;
+                const steer=!i&&j<2&&!home?-r.lateral*1.5:0;
+                hub.setRotationFromEuler(left?-roll:roll,steer+(left?180:0),0);
+            });
             n.setRotationFromEuler(rad*r.slope(d.s),-rad*r.tangent(d.s)-(i?0:r.lateral*.86),i?0:-r.lateral*.23);
         });
         this.flame.active=r.boosting&&r.phase==='go';
         this.drops.forEach((n,i)=>{
             const a=r.items[i];n.active=!home&&!a.taken&&a.s-s<205&&a.s-s>-7;
             if(!n.active)return;
-            const floating=a.kind==='cell';
-            n.setPosition(...this.at(a.s,a.lane,floating?1.31+.24*sin(t*3+i):.03));
-            n.setRotationFromEuler(rad*r.slope(a.s),floating?t*84:-rad*r.tangent(a.s),0);
+            const floating=a.kind==='cell'||a.kind==='shield';
+            n.setPosition(...this.at(a.s,r.itemLane(a),floating?1.31+.24*sin(t*3+i):.03));
+            n.setRotationFromEuler(rad*r.slope(a.s),a.kind==='cell'?t*84:-rad*r.tangent(a.s),0);
         });
         const cam=this.camera.node;
         const a=r.tangent(s),[x,y,z]=this.at(s,r.lane);
         if(home){
-            const orbit=r.phase==='garage'?t*.26:.74+sin(t*.35)*.08;
+            const garage=r.phase==='garage';
+            const orbit=garage ? .77+.53*sin(t*.51):.74+sin(t*.35)*.08;
             const ang=orbit-a;
             const width=typeof window!=='undefined'?window.innerWidth/window.innerHeight:1.78;
-            const dist=width<1.28?Math.max(9,7.85/width):Math.max(7.25,11.9/width);
+            const narrow=width<1.28;
+            const dist=narrow?Math.max(9,7.85/width):garage?Math.max(8.4,14.35/width):Math.max(7.25,12.35/width);
             cam.setPosition(x+sin(ang)*dist,y+2.45,z+cos(ang)*dist);
-            const offset=width<1.28?0:1.83;
-            cam.lookAt(new Vec3(x-offset*cos(ang),y+(width<1.28?1.3:1.08),z+offset*sin(ang)));
+            const offset=narrow?0:garage?2.22:1.83;
+            const aimY=narrow?(garage||r.phase==='finish'?-.76:1.3):1.08;
+            cam.lookAt(new Vec3(x-offset*cos(ang),y+aimY,z+offset*sin(ang)));
             this.camera.fov=41;
         }else{
             const aspect=window.innerWidth/window.innerHeight;const offset=7.36+r.speed*.009+Math.max(0,1-aspect)*3;

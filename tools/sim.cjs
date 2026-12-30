@@ -2,11 +2,17 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const ts=require(process.env.TS_PATH||'typescript');
-const out=ts.transpileModule(fs.readFileSync('assets/Race.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
-const lib={exports:{}};
-vm.runInNewContext(out.outputText,lib);
+function load(name,deps={}){
+    const input=fs.readFileSync('assets/'+name+'.ts','utf8');
+    const out=ts.transpileModule(input,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
+    const lib={exports:{},require:id=>deps[id]};
+    vm.runInNewContext(out.outputText,lib);
+    return lib;
+}
+const season=load('Season').exports;
+const lib=load('Race',{'./Season':season});
 const r=new lib.exports.Race();
-for(const track of [0,1,2]){
+for(const track of season.routes.keys()){
  r.track=track;r.start();
  const ctrl={gas:true,brake:false,turn:0,nitro:false};
  for(let i=0;i<5400&&r.phase!=='finish';i++){
@@ -41,7 +47,33 @@ test.update(.01,input);
 assert.ok(test.speed<35&&test.hit>0);
 test.coins=9999;
 for(let i=0;i<3;i++){
-    while(test.tuning[i]<4)assert.ok(test.upgrade(i));
+    while(test.tuning[i]<season.prices.length)assert.ok(test.upgrade(i));
     const balance=test.coins;assert.ok(!test.upgrade(i));assert.equal(test.coins,balance);
 }
 console.log('Controls, impact and upgrade limits OK');
+const profile=new season.Season();
+profile.load({track:2,unlocked:2,coins:1234,paint:3,tuning:[2,1,4]});
+assert.equal(profile.track,2);assert.equal(profile.paint,3);assert.equal(profile.top,63);
+assert.equal(profile.select(2),false);assert.ok(profile.select(1));
+assert.equal(profile.tuning[0],0);profile.upgrade(1);profile.paint=2;
+const saved=new season.Season();saved.load(JSON.parse(JSON.stringify(profile.profile())));
+assert.equal(saved.model,1);assert.equal(saved.paint,2);assert.equal(saved.coins,1124);
+saved.select(0);assert.equal(saved.paint,3);assert.equal(saved.tuning[2],4);
+assert.ok(r.best.every(t=>t>0)&&r.available(3));
+console.log('Migration, unlocks, per-car paint, PB and upgrades OK');
+const shieldRun=new lib.exports.Race();
+shieldRun.start();shieldRun.update(3,input);shieldRun.speed=47;
+for(const kind of ['shield','barrier','barrier']){
+    shieldRun.items=[{kind,s:shieldRun.s,lane:shieldRun.lane,taken:false}];
+    shieldRun.update(.01,input);
+    assert.equal(shieldRun.shield,kind==='shield');
+    if(kind==='shield')assert.ok(shieldRun.speed>46);
+    if(kind==='barrier'&&!shieldRun.hit)assert.ok(shieldRun.speed>46);
+}
+assert.ok(shieldRun.hit>0&&shieldRun.speed<30);
+const slider={s:50,lane:0,kind:'slider',taken:false};
+const x0=shieldRun.itemLane(slider);
+shieldRun.phase='pause';shieldRun.update(1,input);
+assert.equal(x0,shieldRun.itemLane(slider));
+shieldRun.phase='go';shieldRun.update(.2,input);assert.notEqual(x0,shieldRun.itemLane(slider));
+console.log('Shield and paused slider checks OK');

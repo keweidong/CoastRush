@@ -1,4 +1,5 @@
-import { Race, colors, routes, clamp, Controls } from './Race';
+import { Race, Controls } from './Race';
+import { colors, routes, fleet, prices } from './Season';
 import { Motor } from './Motor';
 const ice='#f6ffff',ink='#0b1831',lemon='#ffdf37',blue='#46ffe5',dim='#bbd3e5';
 type Button={x:number;y:number;w:number;h:number;op:string};
@@ -7,8 +8,10 @@ export class Hud {
     cv=document.createElement('canvas');g=this.cv.getContext('2d')!;
     w=1280;h=720;scale=1;
     buttons:Button[]=[];keys=new Set<string>();touches=new Map<number,string>();
+    preview=0;routeMenu=false;
     hover='';private usedTouch=false;
-    get mobile(){return this.usedTouch||navigator.maxTouchPoints>0||window.matchMedia('(pointer:coarse)').matches||innerWidth<960}motor=new Motor();
+    get mobile(){return this.usedTouch||navigator.maxTouchPoints>0||window.matchMedia('(pointer:coarse)').matches||innerWidth<960}
+    motor=new Motor();
     notice='';timer=0;stamp=0;
     constructor(public r:Race,private refresh:()=>void){
         const c=this.cv;
@@ -34,15 +37,12 @@ export class Hud {
         try{
             const d=JSON.parse(localStorage.getItem('coast.rush.1')||'null');
             if(!d)return;
-            const r=this.r;
-            r.coins=clamp(d.coins|0,0,1e8);r.unlocked=clamp(d.unlocked|0,0,2);r.track=clamp(d.track|0,0,r.unlocked);
-            r.paint=clamp(d.paint|0,0,4);r.tuning=r.tuning.map((_,i)=>clamp(d.tuning?.[i]|0,0,4));
+            this.r.load(d);this.preview=this.r.model;
             this.motor.muted=!!d.muted;
         }catch{}
     }
     save(){
-        const {coins,unlocked,track,paint,tuning}=this.r;
-        try{localStorage.setItem('coast.rush.1',JSON.stringify({coins,unlocked,track,paint,tuning,muted:this.motor.muted}))}catch{}
+        try{localStorage.setItem('coast.rush.1',JSON.stringify({...this.r.profile(),muted:this.motor.muted}))}catch{}
     }
     private blur=()=>{
         this.keys.clear();this.touches.clear();
@@ -53,10 +53,12 @@ export class Hud {
         e.preventDefault();if(e.repeat)return;
         this.motor.unlock();this.keys.add(e.code);
         const phase=this.r.phase;
+        if(this.routeMenu){if(e.code==='Escape')this.routeMenu=false;return}
         if(e.code==='Escape'||e.code==='KeyP')this.act(phase==='pause'?'resume':phase==='garage'?'home':'pause');
         if(e.code==='KeyM')this.act('sound');
         if(e.code==='KeyR'&&phase!=='home'&&phase!=='garage')this.act('start');
         if(e.code==='KeyG'&&(phase==='home'||phase==='finish'))this.act('garage');
+        if(phase==='garage'&&['ArrowLeft','ArrowRight'].includes(e.code))this.act(e.code==='ArrowLeft'?'priorCar':'nextCar');
         if(phase==='home'&&['ArrowLeft','ArrowRight'].includes(e.code))this.act(e.code==='ArrowLeft'?'prev':'next');
         if(e.code==='Enter'||(phase==='home'&&['KeyW','ArrowUp'].includes(e.code))){
             if(phase==='home')this.act('start');if(phase==='pause')this.act('resume');
@@ -89,6 +91,14 @@ export class Hud {
     act(op:string){
         if(!op||['gas','left','right','brake','boost'].includes(op))return;
         const r=this.r;this.timer=0;
+        if(op==='map'){this.routeMenu=!this.routeMenu;return}
+        if(op.startsWith('route:')){
+            const i=Number(op.slice(6));
+            if(i>r.unlocked){this.notice='先完成第 '+i+' 站';this.timer=1.4;return}
+            this.routeMenu=false;
+            if(r.track!==i){r.track=i;this.refresh();this.save()}
+            return;
+        }
         if(op==='pause'&&(r.phase==='go'||r.phase==='grid')){this.blur();return}
         if(op==='resume')r.phase=r.count>0?'grid':'go';
         if(op==='start'||op==='advance'){
@@ -96,14 +106,19 @@ export class Hud {
             r.start();
         }
         if(op==='sound')this.motor.muted=!this.motor.muted;
-        if(op==='garage'||op==='home'){r.reset();r.phase=op}
+        if(op==='garage'||op==='home'){this.preview=r.model;r.reset();r.phase=op}
+        if(op==='nextCar'||op==='priorCar'){
+            this.preview=(this.preview+(op==='nextCar'?1:fleet.length-1))%fleet.length;
+            r.select(this.preview);
+        }
+        if(op==='current')this.preview=r.model;
         if(op==='prev'||op==='next'){
             const next=(r.track+(op==='next'?1:routes.length-1))%routes.length;
             if(next<=r.unlocked){r.track=next;this.refresh()}
             else{this.notice='完成前一场比赛即可解锁';this.timer=1.6}
         }
-        if(op.startsWith('color')){r.paint=+op.slice(5);this.refresh()}
-        if(op.startsWith('buy')&&!r.upgrade(+op.slice(3))){this.timer=1.3;this.notice=r.tuning[+op.slice(3)]===4?'已升至满级':'金币不足，再跑一场吧'}
+        if(op.startsWith('color'))r.paint=+op.slice(5);
+        if(op.startsWith('buy')&&!r.upgrade(+op.slice(3))){this.timer=1.3;this.notice=r.tuning[+op.slice(3)]===prices.length?'已升至满级':'金币不足，再跑一场吧'}
         this.motor.cue(420,760,.085);this.save();
     }
     private text(t:string,x:number,y:number,size:number,col=ice,align:CanvasTextAlign='left',bold=800,italic=false){
@@ -184,33 +199,55 @@ export class Hud {
             this.bar(x-6,top,394,62,'rgba(10,27,55,.91)');
             this.text('‹',x+23,top+28,44,ice,'center');
             this.text('›',x+355,top+28,44,ice,'center');
-            this.hit('prev',x-6,top,63,62);this.hit('next',x+325,top,63,62);
+            this.hit('map',x,top-49,375,43);this.hit('map',x+57,top,265,62);this.hit('prev',x-6,top,63,62);this.hit('next',x+325,top,63,62);
             this.text('0'+(r.track+1),x+65,top+32,26,blue,'left',900,true);
             this.text(r.route.name,x+118,top+31,22);
             this.text((r.route.length/1000).toFixed(2)+' KM',x+308,top+33,16,dim,'right',800,true);
-            for(let i=0;i<3;i++)this.bar(x+13+i*25,top-10,19,4,i===r.track?lemon:dim,1);
+            for(let i=0;i<routes.length;i++)this.bar(x+5+i*48,top-10,42,5,i===r.track?lemon:i<=r.unlocked?blue:'#708296',2);
+            this.bar(x-3,top-47,387,32,'rgba(7,22,44,.8)');
+            this.text('选站  /  '+r.route.theme,x+6,top-32,17,blue);
+            this.text(r.best[r.track]?'最佳  '+fmt(r.best[r.track]):'第 '+(r.track+1)+' / '+routes.length+' 站',x+370,top-32,17,ice,'right');
             this.button('start','开始比赛   »',x-11,top+82,265,73,true,30);
             this.button('garage','车库',x+258,top+82,123,73,false,23);
             if(!small)this.text(this.mobile?'横屏驾驶   /   双指控制方向和油门':'ENTER  发车      W A S D  驾驶      空格  氮气',x-4,top+207,16,ice);
         }
         if(p==='garage'){
-            const a=small?mid-215:x,b=small?h-466:174;
-            this.text('车库',a,small?145:102,52,ice,'left',900,true);
-            this.text('COMET  /  01',a+141,small?151:109,23,lemon,'left',900,true);
+            const a=small?mid-217:x,b=small?h-530:124;
+            const m=this.preview,car=fleet[m],owned=r.available(m),record=r.garage[m];
+            this.text('车库',a,small?116:68,43,ice,'left',900,true);
+            this.text('领奖台  '+r.podiums+'    /    冠军  '+r.wins,a+127,small?119:70,18,lemon);
+            this.bar(a-5,b,432,80,'rgba(7,22,44,.93)');
+            this.button('priorCar','‹',a-6,b,66,76,false,41);
+            this.button('nextCar','›',a+358,b,66,76,false,41);
+            this.text(car.name,a+210,b+26,28,ice,'center',950,true);
+            this.text('0'+(m+1)+' / 04    '+car.type,a+210,b+57,16,blue,'center');
+            const note=owned?'已拥有    ·    独立改装':('解锁条件   领奖台 '+r.podiums+'/'+car.need+' 次或通过第 '+car.need+' 站');
+            this.bar(a-2,b+86,420,36,'rgba(7,22,44,.72)');
+            this.text(note,a+207,b+104,17,owned?ice:lemon,'center');
             colors.forEach((color,i)=>{
-                const l=a+i*82;
-                this.hit('color'+i,l,b,71,55);this.bar(l,b,71,46,r.paint===i?ice:ink);
-                this.bar(l+5,b+4,61,38,'#'+color.toString(16).padStart(6,'0'),7);
+                const l=a+i*86;
+                if(owned)this.hit('color'+i,l,b+127,76,46);
+                this.bar(l,b+127,76,42,record.paint===i?ice:ink);
+                this.bar(l+5,b+131,66,34,'#'+color.toString(16).padStart(6,'0'),7);
             });
-            ['极速','加速','操控'].forEach((t,i)=>{
-                const top=b+77+79*i;
-                this.bar(a-6,top,416,62,'rgba(8,24,48,.89)');
-                this.text(t,a+16,top+32,21);
-                for(let j=0;j<4;j++)this.bar(a+86+j*39,top+23,32,16,r.tuning[i]>j?blue:'#42536c',4);
-                const full=r.tuning[i]>=4;
-                this.button('buy'+i,full?'已满级':'C  '+r.cost(i),a+261,top+3,145,51,!full,20);
+            const labels=['极速','加速','操控'];
+            labels.forEach((t,i)=>{
+                const top=b+188+75*i,level=record.tuning[i];
+                const val=(next:boolean)=>{
+                    const v=r.value(i,m,next);
+                    return i===0?String(Math.round(v*3.6)):String(+v.toFixed(2));
+                };
+                this.bar(a-6,top,432,65,'rgba(8,24,48,.94)');
+                this.text(t,a+13,top+25,19);
+                const full=level===prices.length;
+                this.text(val(false)+(full?'':'  ›  '+val(true)),a+81,top+25,21,blue,'left',900,true);
+                this.text(['km/h','m/s²','m/s'][i],a+254,top+26,14,dim,'right');
+                for(let j=0;j<prices.length;j++)this.bar(a+13+j*41,top+45,35,8,level>j?blue:'#415171',3);
+                if(owned&&!full)this.button('buy'+i,'C  '+r.cost(i),a+276,top+4,138,51,r.coins>=r.cost(i),20);
+                else this.text(owned?'MAX':'未解锁',a+343,top+33,19,dim,'center');
             });
-            this.button('home','‹  返回',a-5,b+335,147,58);this.button('start','发车  »',a+157,b+335,244,58,true);
+            this.button('home','‹  返回',a-5,b+431,147,58);
+            this.button(owned?'start':'current',owned?'驾驶此车  »':'回到已选车',a+157,b+431,259,58,true);
         }
         if(p==='finish'){
             const a=small?mid-208:x,b=small?h-500:136;
@@ -219,7 +256,8 @@ export class Hud {
             this.bar(a-8,b+150,413,81,'rgba(9,27,54,.88)');
             this.text(fmt(r.time),a+19,b+192,36,ice,'left',900,true);this.coin(a+282,b+192);
             this.text('+'+r.reward,a+308,b+192,26,lemon);
-            this.button('advance',r.track===2?'重跑海湾  »':'下一站  »',a-9,b+256,413,73,true,28);
+            this.text(r.newCar>=0?'解锁新车  '+fleet[r.newCar].name:r.personalBest?'个人最佳！':'最佳  '+fmt(r.best[r.track]),a+408,b+97,19,blue,'right');
+            this.button('advance',r.track===routes.length-1?'重跑海湾  »':'下一站  »',a-9,b+256,413,73,true,28);
             this.button('garage','车库',a-9,b+351,127,56);this.button('start','重赛',a+131,b+351,126,56);
             this.button('home','主页',a+273,b+351,131,56);
         }
@@ -255,6 +293,9 @@ export class Hud {
             this.text(this.mobile?'按住加速':'SPACE',w-59,h-80,15,ice,'right',900,true);
             this.bar(w-282,h-62,228,13,'#3d4964',4);
             if(r.energy>1)this.bar(w-282,h-62,2.28*r.energy,13,blue,4);
+            if(r.shield){
+                this.bar(32,115,151,38,'#693ace');this.text('护盾 ×1',106,135,19,ice,'center');
+            }
             this.hit('boost',w-305,h-108,278,85);
             if(this.mobile||small){
                 for(const [op,label,left] of [['left','‹',25],['right','›',164],['brake','刹车',w-289],['gas','油门',w-150]] as const)
@@ -277,6 +318,23 @@ export class Hud {
                 this.button('home','返回主页',mid-165,h/2+98,330,59);
             }
         }
-        if(this.timer>0){this.bar(mid-212,35,424,50,ink);this.text(this.notice,mid,61,19,lemon,'center')}
+        if(p==='home'&&this.routeMenu){
+            g.fillStyle='rgba(3,14,38,.89)';g.fillRect(0,0,w,h);this.buttons=[];
+            const y=h/2-292;
+            this.text('巡回赛',mid-311,y+18,38,ice,'left',900,true);
+            this.text('赛道解锁  '+(1+r.unlocked)+' / '+routes.length,mid+305,y+18,19,blue,'right');
+            routes.forEach((route,i)=>{
+                const left=mid-314+(i%2)*320,top=y+67+Math.floor(i/2)*110;
+                const selected=i===r.track,open=i<=r.unlocked;
+                this.hit('route:'+i,left,top,305,94);
+                this.bar(left,top,305,94,selected?lemon:open?'#264261':'#152742',14);
+                this.bar(left+11,top+14,7,65,'#'+route.sky.toString(16).padStart(6,'0'),3);
+                this.text('0'+(i+1)+'   '+route.name,left+33,top+28,23,selected?ink:open?ice:dim);
+                this.text(route.theme,left+32,top+64,15,selected?ink:dim);
+                this.text(!open?'未解锁':r.best[i]?fmt(r.best[i]):route.length+' m',left+273,top+64,18,selected?ink:open?blue:dim,'right');
+            });
+            this.button('map','返回',mid-101,y+529,202,51);
+        }
+        if(this.timer>0){this.bar(mid-212,h-72,424,50,ink);this.text(this.notice,mid,h-47,19,lemon,'center')}
     }
 }

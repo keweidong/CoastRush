@@ -30,7 +30,7 @@ export class Rally extends Component {
         if(r.bonus>bonus)h.motor.cue(780,1620);
         if(r.hit>hit)h.motor.cue(104,26,.22);
         h.motor.drive(r.speed,r.phase==='go');
-        this.world.draw(dt);h.draw(dt);
+        this.world.draw(dt,h.preview);h.draw(dt);
     }
     onDestroy(){this.hud?.destroy();this.world?.dispose()}
 }
