@@ -2,7 +2,7 @@
 
 **[已发布版本](https://keweidong.github.io/CoastRush/)** · 按住 W 或 ↑ 起步，左右转向，空格加速。手机建议横屏。
 
-![海岸疾驰巡回赛](previews/routes.png)
+![海岸疾驰 COMET](previews/main.png)
 
 Cocos Creator 3.8.8 的原创单人 3D 竞速项目。目标平台为 Web Mobile，桌面浏览器也可运行。赛车、道路、护栏、岛屿和棕榈树都由 TypeScript 生成。无需外部游戏资源或账号。
 
@@ -28,6 +28,8 @@ Cocos Creator 3.8.8 的原创单人 3D 竞速项目。目标平台为 Web Mobile
 |重赛 / 车库 / 音效|R / G / M|
 
 触屏建议横屏。按住油门并同时点按左右转向，按住右下角 NITRO 面板使用氮气。起步需要踩油门。蓝色晶体补充能量并奖励金币，青色箭头提供短时加速，开氮气可冲破橙色路障。高速进弯会向外滑移，提前调整方向可减少擦碰。
+
+![双喷口加速效果](previews/boost.png)
 
 ## 八站巡回赛
 
@@ -61,7 +63,15 @@ Cocos Creator 3.8.8 的原创单人 3D 竞速项目。目标平台为 Web Mobile
 
 存档保存在同源 localStorage 的 `coast.rush.1`。原有金币、关卡进度、涂装和改装等级会迁移，旧版本改装归入 COMET。旧版未记录完赛用时与领奖台，首次建立用时记录会获得首通奖励。切换域名、端口、浏览器或清除站点数据会影响可见进度。
 
-![车库](previews/prism.png)
+按 G 打开车库，在车身上左右拖动鼠标或手指可旋转视角。切换车型时会保留观察角度，未解锁的车型也能预览。刹车时尾灯增亮，高速急转或制动时轮胎冒烟，碰撞和拾取的粒子颜色随事件变化。
+
+| COMET | MANTA |
+|---|---|
+| ![COMET](previews/garage.png) | ![MANTA](previews/roadster.png) |
+| TORQUE | PRISM |
+| ![TORQUE](previews/torque.png) | ![PRISM](previews/prism.png) |
+
+另可查看 [COMET 前灯](previews/nose.png)、[刹车与胎烟](previews/braking.png) 和 [手机横屏氮气](previews/mobile-boost.png)。
 
 ## 代码结构
 
@@ -71,7 +81,9 @@ Cocos Creator 3.8.8 的原创单人 3D 竞速项目。目标平台为 Web Mobile
 |`assets/Season.ts`|赛道与车辆配置、升级、解锁、存档迁移|
 |`assets/Race.ts`|赛道曲线、驾驶模型、对手、道具、排名与奖励|
 |`assets/Coast.ts`|赛道分块、环境、视距控制、相机与车辆位置|
-|`assets/Geometry.ts`|顶点色网格、车身和轮胎造型|
+|`assets/Geometry.ts`|顶点色网格、网格缓存与共享材质|
+|`assets/Coachwork.ts`|四款车的车身截面、座舱、灯组、轮毂、排气与氮气喷焰|
+|`assets/Effects.ts`|相机投影、灯光辉光、胎烟、护盾、碰撞和拾取特效|
 |`assets/Hud.ts`|Web Canvas 界面、键盘、指针操作与本地存档|
 |`assets/Motor.ts`|Web Audio 合成的引擎与事件音效|
 

@@ -25,12 +25,12 @@ export class Rally extends Component {
         if(!this.world)return;
         dt=Math.min(dt,.1);
         const r=this.race,h=this.hud,prev=r.phase,hit=r.hit,bonus=r.bonus;
-        r.update(dt,h.controls());
+        const controls=h.controls();r.update(dt,controls);
         if(prev!==r.phase&&r.phase==='finish'){h.save();h.motor.cue(230,1040,.5)}
         if(r.bonus>bonus)h.motor.cue(780,1620);
         if(r.hit>hit)h.motor.cue(104,26,.22);
         h.motor.drive(r.speed,r.phase==='go');
-        this.world.draw(dt,h.preview);h.draw(dt);
+        this.world.draw(dt,h.preview,h.orbit);h.draw(dt,this.world,controls.brake);
     }
     onDestroy(){this.hud?.destroy();this.world?.dispose()}
 }

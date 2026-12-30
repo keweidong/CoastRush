@@ -77,3 +77,17 @@ shieldRun.phase='pause';shieldRun.update(1,input);
 assert.equal(x0,shieldRun.itemLane(slider));
 shieldRun.phase='go';shieldRun.update(.2,input);assert.notEqual(x0,shieldRun.itemLane(slider));
 console.log('Shield and paused slider checks OK');
+const coach=load('Coachwork',{'./Geometry':load('Geometry').exports}).exports;
+function inspectMesh(mesh){
+ const count=mesh.v.length/3;
+ assert(count>0&&count<65536&&mesh.c.length===count*4);
+ assert(mesh.v.every(Number.isFinite)&&mesh.c.every(c=>c>=0&&c<=1));
+ assert(mesh.i.length%3===0&&mesh.i.every(i=>Number.isInteger(i)&&i>=0&&i<count));
+ return mesh.i.length/3;
+}
+const wheel=inspectMesh(coach.wheel()),flames=inspectMesh(coach.jets());
+for(const [i,model] of season.fleet.entries()){
+ const meshes=season.colors.map(c=>inspectMesh(coach.car(c,i)));
+ assert(meshes.every(n=>n===meshes[0]));
+ console.log(model.name,'triangles with wheels and boost',meshes[0]+4*wheel+flames);
+}

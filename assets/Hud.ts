@@ -1,5 +1,6 @@
 import { Race, Controls } from './Race';
 import { colors, routes, fleet, prices } from './Season';
+import type { Coast } from './Coast';
 import { Motor } from './Motor';
 const ice='#f6ffff',ink='#0b1831',lemon='#ffdf37',blue='#46ffe5',dim='#bbd3e5';
 type Button={x:number;y:number;w:number;h:number;op:string};
@@ -9,6 +10,8 @@ export class Hud {
     w=1280;h=720;scale=1;
     buttons:Button[]=[];keys=new Set<string>();touches=new Map<number,string>();
     preview=0;routeMenu=false;
+    orbit:number|null=null;
+    private drag=-1; private pointerX=0;
     hover='';private usedTouch=false;
     get mobile(){return this.usedTouch||navigator.maxTouchPoints>0||window.matchMedia('(pointer:coarse)').matches||innerWidth<960}
     motor=new Motor();
@@ -45,7 +48,7 @@ export class Hud {
         try{localStorage.setItem('coast.rush.1',JSON.stringify({...this.r.profile(),muted:this.motor.muted}))}catch{}
     }
     private blur=()=>{
-        this.keys.clear();this.touches.clear();
+        this.drag=-1;this.keys.clear();this.touches.clear();
         if(this.r.phase==='go'||this.r.phase==='grid'){this.r.phase='pause';this.motor.drive(0,false)}
     };
     private keydown=(e:KeyboardEvent)=>{
@@ -75,13 +78,22 @@ export class Hud {
         if(e.pointerType==='touch')this.usedTouch=true;
         e.preventDefault();this.motor.unlock();
         this.cv.setPointerCapture(e.pointerId);
-        const op=this.find(e);this.touches.set(e.pointerId,op);this.act(op);
+        const op=this.find(e);
+        if(!op&&this.r.phase==='garage'&&this.drag===-1){
+            this.drag=e.pointerId;this.pointerX=e.clientX;
+            this.orbit=this.orbit??(.702+.179*Math.sin(this.stamp*.49));
+        }
+        this.touches.set(e.pointerId,op);this.act(op);
     };
-    private up=(e:PointerEvent)=>{this.touches.delete(e.pointerId)};
+    private up=(e:PointerEvent)=>{if(this.drag===e.pointerId)this.drag=-1;this.touches.delete(e.pointerId)};
     private move=(e:PointerEvent)=>{
         const op=this.find(e);
         this.hover=e.pointerType==='mouse'?op:'';
-        this.cv.style.cursor=op?'pointer':'default';
+        if(this.drag===e.pointerId&&this.orbit!==null){
+            this.orbit-=(e.clientX-this.pointerX)*Math.PI*2/Math.min(innerWidth,innerHeight);
+            this.pointerX=e.clientX;
+        }
+        this.cv.style.cursor=op?'pointer':this.r.phase==='garage'?(this.drag===-1?'grab':'grabbing'):'default';
         if(this.touches.has(e.pointerId)&&this.r.phase==='go'&&['left','right','gas','brake','boost'].includes(op))this.touches.set(e.pointerId,op);
     };
     controls():Controls{
@@ -106,7 +118,7 @@ export class Hud {
             r.start();
         }
         if(op==='sound')this.motor.muted=!this.motor.muted;
-        if(op==='garage'||op==='home'){this.preview=r.model;r.reset();r.phase=op}
+        if(op==='garage'||op==='home'){this.orbit=null;this.drag=-1;this.preview=r.model;r.reset();r.phase=op}
         if(op==='nextCar'||op==='priorCar'){
             this.preview=(this.preview+(op==='nextCar'?1:fleet.length-1))%fleet.length;
             r.select(this.preview);
@@ -172,13 +184,14 @@ export class Hud {
         grad.addColorStop(0,'rgba(7,18,48,.91)');grad.addColorStop(.52,'rgba(9,27,56,.61)');grad.addColorStop(1,'rgba(7,23,47,0)');
         this.g.fillStyle=grad;this.g.fillRect(0,0,w,this.h);
     }
-    draw(dt:number){
+    draw(dt:number,world?:Coast,brake=false){
         const g=this.g,c=this.cv,r=this.r,W=innerWidth,H=innerHeight,ratio=Math.min(2,devicePixelRatio||1);
         if(c.width!==Math.round(W*ratio)||c.height!==Math.round(H*ratio)){c.width=Math.round(W*ratio);c.height=Math.round(H*ratio)}
         this.scale=Math.min(H/720,W/(W/H<.83?740:1010));
         const w=this.w=W/this.scale,h=this.h=H/this.scale;
         const small=w/h<1.28,mid=w/2;
         const u=this.scale*ratio;g.setTransform(u,0,0,u,0,0);g.clearRect(0,0,w,h);
+        world?.effects.draw(g,w,h,world,brake,dt);
         this.buttons=[];this.timer-=dt;this.stamp+=dt;
         const x=small?mid-199:Math.max(55,w*.077),y=small?157:h*.246;
         const p=r.phase;
@@ -221,6 +234,10 @@ export class Hud {
             this.button('nextCar','›',a+358,b,66,76,false,41);
             this.text(car.name,a+210,b+26,28,ice,'center',950,true);
             this.text('0'+(m+1)+' / 04    '+car.type,a+210,b+57,16,blue,'center');
+            if(!small){
+                this.bar(w*.69-112,h-78,224,39,'rgba(8,24,48,.72)');
+                this.text('‹    拖动旋转车身    ›',w*.69,h-59,18,ice,'center');
+            }
             const note=owned?'已拥有    ·    独立改装':('解锁条件   领奖台 '+r.podiums+'/'+car.need+' 次或通过第 '+car.need+' 站');
             this.bar(a-2,b+86,420,36,'rgba(7,22,44,.72)');
             this.text(note,a+207,b+104,17,owned?ice:lemon,'center');
@@ -266,12 +283,6 @@ export class Hud {
                 const vignette=g.createRadialGradient(mid,h/2,h*.37,mid,h/2,w*.59);
                 vignette.addColorStop(0,'rgba(255,60,30,0)');vignette.addColorStop(1,'rgba(255,68,22,'+r.hit+')');
                 g.fillStyle=vignette;g.fillRect(0,0,w,h);
-            }
-            if(r.boosting){
-                for(let i=0;i<26;i++){
-                    const a=i*2.4,b=.6+(.5+.5*Math.sin(this.stamp*17+i*7))*.3,x=Math.cos(a)*w*.75,y=Math.sin(a)*h*.73;
-                    this.poly('rgba(169,252,255,.61)',mid+x,h/2+y,mid+x*b,h/2+y*b,mid+x+5,h/2+y+5);
-                }
             }
             this.bar(28,31,172,72,'rgba(7,22,44,.88)');
             this.text(String(r.rank),62,68,54,lemon,'left',900,true);

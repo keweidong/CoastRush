@@ -1,7 +1,9 @@
 import { Camera, Node, Vec3, Mesh, MeshRenderer } from 'cc';
 import { Race } from './Race';
 import { colors, fleet } from './Season';
-import { Geo, Painter, P, car, wheel, mix, shade, sin, cos, pi } from './Geometry';
+import { Geo, Painter, P, mix, shade, sin, cos, pi } from './Geometry';
+import { car, wheel, jets, pipeZ } from './Coachwork';
+import { Effects } from './Effects';
 const rad=180/pi;
 const white=0xfff5dd,night=0x20253f,orange=0xff592a,gold=0xffcd37;
 
@@ -16,7 +18,9 @@ export class Coast {
     tiles:Node[]=[];
     sky:Node;
     flame:Node;
+    effects=new Effects();
     clock=0;
+    private surge=0;
     constructor(parent:Node, public r:Race, public camera:Camera){
         parent.addChild(this.root);
         this.sky=this.paint.spawn(this.root,'Skyline',this.skyline());
@@ -24,7 +28,12 @@ export class Coast {
             this.tiles.push(this.paint.spawn(this.root,'Coast '+i,this.road(i*96)));
         }
         const tireMesh=this.paint.bake(wheel()),shadow=new Geo();
-        shadow.quad([-1.24,.04,-2.32],[1.24,.04,-2.32],[1.3,.04,2.36],[-1.16,.04,2.36],0x20243d);
+        for(let i=0;i<36;i++){
+            const corner=(a:number,r:number):P=>[Math.sign(cos(a))*Math.pow(Math.abs(cos(a)),.44)*1.34*r,.044,Math.sign(sin(a))*Math.pow(Math.abs(sin(a)),.44)*2.55*r];
+            const a=i*pi/18,b=(i+1)*pi/18;
+            shadow.tri([0,.044,0],corner(a,.89),corner(b,.89),0x10142a);
+            shadow.quad(corner(a,.89),corner(b,.89),corner(b,1),corner(a,1),0x10142a,0x333855);
+        }
         const under=this.paint.bake(shadow);
         this.cars=[colors[r.paint],0x2fc3ff,0xfb3566,0x7fe548,0x7848e7,0xffbb00].map((color,i)=>{
             const body=this.paint.spawn(this.root,'Driver '+i,car(color,i?i%fleet.length:r.model));
@@ -39,14 +48,8 @@ export class Coast {
         this.tyres[0].forEach((hub,j)=>hub.setPosition((j%2===0?-1:1)*(r.model===3?1.092:1.01),.394,j<2?-1.48:1.42));
         this.bodyKey=r.model*colors.length+r.paint;
         this.bodies.set(this.bodyKey,this.cars[0].getComponent(MeshRenderer)!.mesh!);
-        const jets=new Geo();
-        for(const s of [-1,1]){
-            for(let j=0;j<8;j++){
-                const p=(a:number):P=>[s*.77+.135*cos(a),.26+.12*sin(a),2.43];
-                jets.tri(p(j*pi/4),p((j+1)*pi/4),[s*.77,.23,3.96],j%2?0x1cb8ff:0x37fff2);
-            }
-        }
-        this.flame=this.paint.spawn(this.cars[0],'Boost',jets);
+        this.flame=this.paint.spawn(this.cars[0],'Boost',jets());
+        this.flame.setPosition(0,0,pipeZ);
         const cell=new Geo(),barrier=new Geo(),boost=new Geo();
         for(let i=0;i<8;i++){
             const a=i*pi/4,b=a+pi/4;
@@ -220,9 +223,12 @@ export class Coast {
         }
         return g;
     }
-    draw(dt:number,preview=this.r.model){
+    draw(dt:number,preview=this.r.model,angle:number|null=null){
         const r=this.r,home=r.phase==='home'||r.phase==='garage'||r.phase==='finish';
-        if(r.phase!=='pause')this.clock+=dt;
+        if(r.phase!=='pause'){
+            this.clock+=dt;
+            this.surge+=((r.boosting?1:0)-this.surge)*(1-Math.exp(-dt*10));
+        }
         const t=this.clock,shake=r.hit*.075*sin(t*110),s=r.s;
         this.tiles.forEach((n,i)=>n.active=(i-1)*96<s+384&&i*96>s-50);
         const model=r.phase==='garage'?preview:r.model;
@@ -249,7 +255,8 @@ export class Coast {
             });
             n.setRotationFromEuler(rad*r.slope(d.s),-rad*r.tangent(d.s)-(i?0:r.lateral*.86),i?0:-r.lateral*.23);
         });
-        this.flame.active=r.boosting&&r.phase==='go';
+        this.flame.active=r.boosting&&!home;
+        this.flame.setScale(1,1,.94+.143*sin(51*t)+.083*cos(119*t));
         this.drops.forEach((n,i)=>{
             const a=r.items[i];n.active=!home&&!a.taken&&a.s-s<205&&a.s-s>-7;
             if(!n.active)return;
@@ -261,21 +268,21 @@ export class Coast {
         const a=r.tangent(s),[x,y,z]=this.at(s,r.lane);
         if(home){
             const garage=r.phase==='garage';
-            const orbit=garage ? .77+.53*sin(t*.51):.74+sin(t*.35)*.08;
+            const orbit=garage ? (angle??(.702+.179*sin(t*.49))):.74+sin(t*.35)*.08;
             const ang=orbit-a;
             const width=typeof window!=='undefined'?window.innerWidth/window.innerHeight:1.78;
             const narrow=width<1.28;
             const dist=narrow?Math.max(9,7.85/width):garage?Math.max(8.4,14.35/width):Math.max(7.25,12.35/width);
             cam.setPosition(x+sin(ang)*dist,y+2.45,z+cos(ang)*dist);
             const offset=narrow?0:garage?2.22:1.83;
-            const aimY=narrow?(garage||r.phase==='finish'?-.76:1.3):1.08;
+            const aimY=narrow?(garage||r.phase==='finish'?-.76:1.3):1.045;
             cam.lookAt(new Vec3(x-offset*cos(ang),y+aimY,z+offset*sin(ang)));
             this.camera.fov=41;
         }else{
             const aspect=window.innerWidth/window.innerHeight;const offset=7.36+r.speed*.009+Math.max(0,1-aspect)*3;
             cam.setPosition(x-sin(a)*offset+shake,y+3.32-r.slope(s)*offset,z+cos(a)*offset);
             const aim=this.at(s+12,r.lane*.82,-.69);
-            cam.lookAt(new Vec3(...aim));this.camera.fov=53+Math.max(0,1-aspect)*38+r.speed*.065+(r.boosting?5:0);
+            cam.lookAt(new Vec3(...aim));this.camera.fov=53+Math.max(0,1-aspect)*38+r.speed*.065+this.surge*5;
         }
         this.sky.setPosition(cam.position.x,0,cam.position.z);
     }
